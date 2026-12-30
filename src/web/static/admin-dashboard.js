@@ -4,6 +4,15 @@ const dashboardState = {
   range: 7,
   stats: null,
   authenticated: false,
+  articles: [],
+  selectedId: "",
+  panel: "content",
+};
+
+const PANEL_TITLES = {
+  content: "内容管理",
+  analytics: "流量概览",
+  advertising: "广告管理",
 };
 
 function $(id) {
@@ -12,6 +21,13 @@ function $(id) {
 
 function formatNumber(value) {
   return new Intl.NumberFormat("zh-CN").format(Number(value) || 0);
+}
+
+function todayStr() {
+  const d = new Date();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${d.getFullYear()}-${m}-${day}`;
 }
 
 function showNotice(message, isError = false) {
@@ -80,14 +96,18 @@ function setAuthUi(authenticated, identity = {}) {
 }
 
 function switchPanel(panel) {
-  const isAnalytics = panel === "analytics";
-  $("analyticsPanel").classList.toggle("active", isAnalytics);
-  $("advertisingPanel").classList.toggle("active", !isAnalytics);
-  $("pageTitle").textContent = isAnalytics ? "流量概览" : "广告管理";
+  dashboardState.panel = panel;
+  ["content", "analytics", "advertising"].forEach((name) => {
+    const el = $(`${name}Panel`);
+    if (el) el.classList.toggle("active", name === panel);
+  });
+  $("pageTitle").textContent = PANEL_TITLES[panel] || panel;
   document.querySelectorAll(".nav-item").forEach((button) => {
     button.classList.toggle("active", button.dataset.panel === panel);
   });
-  if (!isAnalytics) loadAds();
+  if (panel === "analytics") loadStats();
+  if (panel === "advertising") loadAds();
+  if (panel === "content") loadArticles();
 }
 
 function buildDays(startDay, count) {
@@ -244,6 +264,290 @@ async function saveAds(event) {
   }
 }
 
+function pickLang(value, lang) {
+  if (!value) return "";
+  if (typeof value === "string") return value;
+  return value[lang] || "";
+}
+
+function resetArticleForm() {
+  dashboardState.selectedId = "";
+  $("editorTitle").textContent = "新建文章";
+  $("articleId").value = "";
+  $("articleIssueDate").value = todayStr();
+  $("articleRank").value = "1";
+  $("articleSource").value = "manual";
+  $("articleAuthor").value = "";
+  $("articleUrl").value = "";
+  $("articleImageUrl").value = "";
+  $("articleSlug").value = "";
+  $("articleTags").value = "";
+  $("articleTitleZh").value = "";
+  $("articleTitleEn").value = "";
+  $("articleSummaryZh").value = "";
+  $("articleSummaryEn").value = "";
+  $("articleBodyZh").value = "";
+  $("articleBodyEn").value = "";
+  $("articleBackgroundZh").value = "";
+  $("articleBackgroundEn").value = "";
+  $("articleDiscussionZh").value = "";
+  $("articleDiscussionEn").value = "";
+  $("articleSources").value = "[]";
+  $("deleteArticleButton").hidden = true;
+  $("unpublishArticleButton").hidden = true;
+  document.querySelectorAll(".article-row").forEach((row) => {
+    row.classList.remove("active");
+  });
+}
+
+function fillArticleForm(article) {
+  dashboardState.selectedId = article.id || "";
+  $("editorTitle").textContent = article.id ? "编辑文章" : "新建文章";
+  $("articleId").value = article.id || "";
+  $("articleIssueDate").value = article.issue_date || todayStr();
+  $("articleRank").value = article.rank || 1;
+  $("articleSource").value = article.source || "manual";
+  $("articleAuthor").value = article.author || "";
+  $("articleUrl").value = article.url || "";
+  $("articleImageUrl").value = article.image_url || article.image_path || "";
+  $("articleSlug").value = article.slug || "";
+  $("articleTags").value = (article.tags || []).join(", ");
+  $("articleTitleZh").value = pickLang(article.title, "zh");
+  $("articleTitleEn").value = pickLang(article.title, "en");
+  $("articleSummaryZh").value = pickLang(article.summary, "zh");
+  $("articleSummaryEn").value = pickLang(article.summary, "en");
+  $("articleBodyZh").value = pickLang(article.body, "zh");
+  $("articleBodyEn").value = pickLang(article.body, "en");
+  $("articleBackgroundZh").value = pickLang(article.background, "zh");
+  $("articleBackgroundEn").value = pickLang(article.background, "en");
+  $("articleDiscussionZh").value = pickLang(article.discussion, "zh");
+  $("articleDiscussionEn").value = pickLang(article.discussion, "en");
+  $("articleSources").value = JSON.stringify(article.sources || [], null, 2);
+  $("deleteArticleButton").hidden = !article.id;
+  $("unpublishArticleButton").hidden = article.status !== "published";
+  document.querySelectorAll(".article-row").forEach((row) => {
+    row.classList.toggle("active", row.dataset.id === article.id);
+  });
+}
+
+function renderArticleList(articles) {
+  const list = $("articleList");
+  list.replaceChildren();
+  $("contentListMeta").textContent = articles.length
+    ? `共 ${articles.length} 篇`
+    : "暂无文章";
+
+  if (!articles.length) {
+    const empty = document.createElement("div");
+    empty.className = "empty-row";
+    empty.textContent = "还没有内容。可以新建，或先导入静态历史。";
+    list.appendChild(empty);
+    return;
+  }
+
+  articles.forEach((article) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "article-row";
+    button.dataset.id = article.id;
+    if (article.id === dashboardState.selectedId) button.classList.add("active");
+
+    const title =
+      pickLang(article.title, "zh") ||
+      pickLang(article.title, "en") ||
+      article.slug ||
+      article.id;
+    const top = document.createElement("div");
+    top.className = "article-row-top";
+    const strong = document.createElement("strong");
+    strong.textContent = title;
+    const pill = document.createElement("span");
+    pill.className = `status-pill ${article.status === "published" ? "published" : "draft"}`;
+    pill.textContent = article.status === "published" ? "已发布" : "草稿";
+    top.append(strong, pill);
+
+    const meta = document.createElement("small");
+    meta.textContent = `${article.issue_date || "无日期"} · #${article.rank || 1} · ${article.source || "manual"}`;
+
+    button.append(top, meta);
+    button.addEventListener("click", () => fillArticleForm(article));
+    list.appendChild(button);
+  });
+}
+
+async function loadArticles() {
+  const params = new URLSearchParams();
+  const status = $("contentStatusFilter").value;
+  const date = $("contentDateFilter").value;
+  const query = $("contentQuery").value.trim();
+  if (status) params.set("status", status);
+  if (date) params.set("issue_date", date);
+  if (query) params.set("q", query);
+  params.set("limit", "200");
+
+  try {
+    const payload = await api(`/api/ops/content/articles?${params.toString()}`);
+    dashboardState.articles = payload.articles || [];
+    if (payload.email) {
+      setAuthUi(true, payload);
+    }
+    renderArticleList(dashboardState.articles);
+    if (dashboardState.selectedId) {
+      const selected = dashboardState.articles.find(
+        (item) => item.id === dashboardState.selectedId
+      );
+      if (selected) fillArticleForm(selected);
+    }
+  } catch (error) {
+    if (error.status === 401 || error.loginRequired) {
+      setAuthUi(false);
+      return;
+    }
+    showNotice(error.message, true);
+  }
+}
+
+function readArticleForm(status) {
+  let sources = [];
+  const rawSources = $("articleSources").value.trim() || "[]";
+  try {
+    sources = JSON.parse(rawSources);
+    if (!Array.isArray(sources)) throw new Error("sources 必须是数组");
+  } catch (_) {
+    throw new Error("参考来源 JSON 格式无效");
+  }
+
+  const payload = {
+    issue_date: $("articleIssueDate").value,
+    rank: Number($("articleRank").value) || 1,
+    source: $("articleSource").value.trim() || "manual",
+    author: $("articleAuthor").value.trim(),
+    url: $("articleUrl").value.trim(),
+    image_url: $("articleImageUrl").value.trim(),
+    slug: $("articleSlug").value.trim(),
+    tags: $("articleTags").value,
+    title_zh: $("articleTitleZh").value.trim(),
+    title_en: $("articleTitleEn").value.trim(),
+    summary_zh: $("articleSummaryZh").value.trim(),
+    summary_en: $("articleSummaryEn").value.trim(),
+    body_zh: $("articleBodyZh").value.trim(),
+    body_en: $("articleBodyEn").value.trim(),
+    background_zh: $("articleBackgroundZh").value.trim(),
+    background_en: $("articleBackgroundEn").value.trim(),
+    discussion_zh: $("articleDiscussionZh").value.trim(),
+    discussion_en: $("articleDiscussionEn").value.trim(),
+    sources,
+    status,
+  };
+  const id = $("articleId").value.trim();
+  if (id) payload.id = id;
+  return payload;
+}
+
+async function saveArticle(status) {
+  let payload;
+  try {
+    payload = readArticleForm(status);
+  } catch (error) {
+    showNotice(error.message, true);
+    return;
+  }
+
+  const isUpdate = Boolean(payload.id);
+  try {
+    const result = await api(
+      isUpdate
+        ? `/api/ops/content/articles/${encodeURIComponent(payload.id)}`
+        : "/api/ops/content/articles",
+      {
+        method: isUpdate ? "PUT" : "POST",
+        body: JSON.stringify(payload),
+      }
+    );
+    fillArticleForm(result.article);
+    showNotice(status === "published" ? "已保存并发布" : "草稿已保存");
+    await loadArticles();
+  } catch (error) {
+    if (error.status === 401 || error.loginRequired) {
+      setAuthUi(false);
+      return;
+    }
+    showNotice(error.message, true);
+  }
+}
+
+async function publishToggle(status) {
+  const id = $("articleId").value.trim();
+  if (!id) {
+    await saveArticle(status);
+    return;
+  }
+  try {
+    const result = await api(
+      `/api/ops/content/articles/${encodeURIComponent(id)}/publish`,
+      {
+        method: "POST",
+        body: JSON.stringify({ status }),
+      }
+    );
+    fillArticleForm(result.article);
+    showNotice(status === "published" ? "已发布" : "已下架为草稿");
+    await loadArticles();
+  } catch (error) {
+    if (error.status === 401 || error.loginRequired) {
+      setAuthUi(false);
+      return;
+    }
+    showNotice(error.message, true);
+  }
+}
+
+async function deleteArticle() {
+  const id = $("articleId").value.trim();
+  if (!id) return;
+  if (!window.confirm("确定删除这篇文章？此操作不可恢复。")) return;
+  try {
+    await api(`/api/ops/content/articles/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    });
+    showNotice("文章已删除");
+    resetArticleForm();
+    await loadArticles();
+  } catch (error) {
+    if (error.status === 401 || error.loginRequired) {
+      setAuthUi(false);
+      return;
+    }
+    showNotice(error.message, true);
+  }
+}
+
+async function importStatic() {
+  const button = $("importStaticButton");
+  if (!window.confirm("将从线上静态 /data/issues 导入历史文章到 D1（按 id upsert）。继续？")) {
+    return;
+  }
+  button.disabled = true;
+  button.textContent = "导入中…";
+  try {
+    const result = await api("/api/ops/content/import-static", {
+      method: "POST",
+      body: JSON.stringify({ max_issues: 120 }),
+    });
+    showNotice(`导入完成：${result.imported || 0} 篇，跳过 ${result.skipped || 0}`);
+    await loadArticles();
+  } catch (error) {
+    if (error.status === 401 || error.loginRequired) {
+      setAuthUi(false);
+      return;
+    }
+    showNotice(error.message, true);
+  } finally {
+    button.disabled = false;
+    button.textContent = "导入静态历史";
+  }
+}
+
 async function handleLogin(event) {
   event.preventDefault();
   const button = $("loginButton");
@@ -257,7 +561,8 @@ async function handleLogin(event) {
       body: JSON.stringify({ password: $("loginPassword").value }),
     });
     $("loginPassword").value = "";
-    await loadStats();
+    setAuthUi(true);
+    switchPanel(dashboardState.panel || "content");
   } catch (error) {
     errorBox.textContent = error.message || "登录失败";
     errorBox.hidden = false;
@@ -278,6 +583,7 @@ async function handleLogout() {
 
 async function bootstrap() {
   setAuthUi(false);
+  resetArticleForm();
   try {
     const session = await api("/api/ops/session");
     if (!session?.authenticated && !session?.email) {
@@ -287,7 +593,7 @@ async function bootstrap() {
       });
     }
     setAuthUi(true, session);
-    await loadStats();
+    switchPanel("content");
   } catch (error) {
     setAuthUi(false);
     if (error.status && error.status !== 401) {
@@ -313,5 +619,25 @@ document.addEventListener("DOMContentLoaded", () => {
   $("adsForm")?.addEventListener("submit", saveAds);
   $("loginForm")?.addEventListener("submit", handleLogin);
   $("logoutButton")?.addEventListener("click", handleLogout);
+  $("newArticleButton")?.addEventListener("click", resetArticleForm);
+  $("refreshContentButton")?.addEventListener("click", loadArticles);
+  $("importStaticButton")?.addEventListener("click", importStatic);
+  $("contentStatusFilter")?.addEventListener("change", loadArticles);
+  $("contentDateFilter")?.addEventListener("change", loadArticles);
+  $("contentQuery")?.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      loadArticles();
+    }
+  });
+  $("saveDraftButton")?.addEventListener("click", () => saveArticle("draft"));
+  $("articleForm")?.addEventListener("submit", (event) => {
+    event.preventDefault();
+    saveArticle("published");
+  });
+  $("unpublishArticleButton")?.addEventListener("click", () =>
+    publishToggle("draft")
+  );
+  $("deleteArticleButton")?.addEventListener("click", deleteArticle);
   bootstrap();
 });

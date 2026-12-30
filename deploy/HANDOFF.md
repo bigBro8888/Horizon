@@ -19,31 +19,30 @@
 ## 1. 架构一句话
 
 ```text
-GitHub Actions 每天生成新闻 → 写入 data/ + 导出 public/
-→ push 到 bigBro8888/Horizon main
-→ Cloudflare Pages 自动部署 public/
-→ 访客看静态站；/ops 与 /api/* 走 Pages Functions + D1
+运营在 /ops 录入并发布文章 → 写入 Cloudflare D1
+→ 首页读 /api/content/feed（优先）并合并历史 /data/feed.json
+→ 访客看静态壳 + D1 内容；/ops 与 /api/* 走 Pages Functions + D1
 ```
 
 - **不需要自建服务器**（腾讯云 Windows 方案见 `deploy/DEPLOY.md`，当前线上未采用）。
-- 新闻生成在 Actions 里跑，不在 Cloudflare 上跑 AI。
-- 首页列表读 `/data/feed.json`（轻量）；正文在 `/article/<slug>/` 静态页。
+- **日常内容不再走大模型定时任务**；GitHub Actions `daily-summary.yml` 已去掉 cron，仅保留手动 `workflow_dispatch` 作紧急回退。
+- 新稿权威数据在 **D1 `articles` 表**；`public/data/feed.json` 与静态文章页是历史兜底。
 
 ---
 
 ## 2. 仓库与目录
 
 ```text
-src/                  Python：抓取、AI 改写、导出、本地 FastAPI
+src/                  Python：抓取、AI 改写、导出、本地 FastAPI（备用）
 src/web/static/       前端源码（改完需同步到 public/ 或跑导出）
 src/web/static_export.py   生成 public/（含 feed.json、文章 HTML、ads.txt）
-functions/            Cloudflare Pages Functions（track / ads / ops）
-migrations/           D1 SQL
-data/issues/          每日期次 JSON（权威数据）
+functions/            Cloudflare Pages Functions（track / ads / ops / content）
+migrations/           D1 SQL（0001 流量广告，0002 内容）
+data/issues/          历史期次 JSON（导入源 / AI 回退产物）
 data/media/           配图
-data/config.github.json  Actions 用配置（工作流会复制为 config.json）
+data/config.github.json  Actions 用配置（手动回退时用）
 public/               Cloudflare 实际发布目录（不要当唯一源码）
-.github/workflows/daily-summary.yml  每日新闻
+.github/workflows/daily-summary.yml  手动 AI 回退（无定时）
 deploy/               部署与交接文档
 ```
 
@@ -76,22 +75,22 @@ git -c http.proxy= -c https.proxy= push bigbro main
 
 - Python ≥ 3.11
 - [uv](https://github.com/astral-sh/uv)
-- Node.js（仅测 Pages Functions 时需要）
+- Node.js（测 Pages Functions 时需要）
 
 ```powershell
 cd <项目根目录>
 uv sync
 copy .env.example .env
-# 编辑 .env：至少填 DASHSCOPE_API_KEY；本地 FastAPI 后台还需 ADMIN_PASSWORD
+# 编辑 .env：本地 FastAPI 后台还需 ADMIN_PASSWORD；线上内容推送不依赖 DashScope
 ```
 
 ### 3.2 本地预览网站（两种）
 
-**A. 静态站（接近线上）**
+**A. 静态站（接近线上壳）**
 
 ```powershell
 uv run python -m src.web.static_export
-# 用任意静态服务器打开 public/，或 Cloudflare Pages 本地预览
+# 用任意静态服务器打开 public/；内容 API 需 Cloudflare / wrangler pages dev
 ```
 
 **B. FastAPI 动态站（开发后台 / 本地 API）**
@@ -101,37 +100,38 @@ uv run horizon-web
 # 或 .\start-web.ps1
 ```
 
-说明：线上 Cloudflare **不用** `/admin` FastAPI 后台；线上运营后台是 `/ops`。
+说明：线上 Cloudflare **不用** `/admin` FastAPI 后台；线上运营后台是 `/ops`（内容 + 流量 + 广告）。
 
-### 3.3 手动生成一期新闻
+### 3.3 内容发布（生产路径）
+
+1. 打开 https://nowainews.com/ops/ 登录
+2. 「内容管理」→ 新建 / 编辑 → 保存草稿或保存并发布
+3. 可选：「导入静态历史」把现有 `public/data/issues` 写入 D1
+
+### 3.4 手动 AI 回退（非日常）
 
 ```powershell
 copy data\config.github.json data\config.json
+# 需 DASHSCOPE_API_KEY
 uv run horizon --hours 24
 uv run python -m src.web.static_export
 ```
 
-生成后检查：
+或 GitHub → Actions → Generate Daily News → Run workflow。
 
-- `data/issues/YYYY-MM-DD.json`
-- `public/data/issues/YYYY-MM-DD.json`
-- `public/data/feed.json`（首页依赖它，必须包含当天日期）
-
-### 3.4 前端改动约定
+### 3.5 前端改动约定
 
 改 `src/web/static/*` 后：
 
 1. 同步到 `public/static/`（导出命令也会复制）。
 2. 首页是 `public/index.html`，由 `static_export` 从 `src/web/static/index.html` 写出。
-3. 资源版本号（`?v=`）有变更时记得一起改，避免 CDN/浏览器缓存旧文件。
+3. `admin-dashboard.*` 同步到 `public/ops/index.html` + `public/static/`。
+4. 资源版本号（`?v=`）有变更时记得一起改。
 
-### 3.5 测试
+### 3.6 测试
 
 ```powershell
-# Pages Functions 单测
 node tests/test_pages_functions.mjs
-
-# Python（若有）
 uv run pytest
 ```
 
@@ -139,25 +139,20 @@ uv run pytest
 
 ## 4. 线上部署（Cloudflare Pages）— 当前生产路径
 
-详细步骤见 [`CLOUDFLARE_PAGES.md`](./CLOUDFLARE_PAGES.md)。交接核对清单如下。
+详细步骤见 [`CLOUDFLARE_PAGES.md`](./CLOUDFLARE_PAGES.md)。
 
 ### 4.1 GitHub
 
 仓库：`bigBro8888/Horizon`，分支 `main`。
 
-**Actions Secrets**（Settings → Secrets → Actions）：
+**Actions Secrets**（仅手动 AI 回退需要）：
 
 | Secret | 用途 |
 |--------|------|
-| `DASHSCOPE_API_KEY` | 通义千问，生成新闻必填 |
-| `LWN_KEY` | 可选，LWN RSS |
+| `DASHSCOPE_API_KEY` | 通义千问，仅 workflow_dispatch 回退时用 |
+| `LWN_KEY` | 可选 |
 
-工作流：`.github/workflows/daily-summary.yml`
-
-- 定时：每天 **北京时间 09:15**（cron `15 1 * * *` UTC）
-- 也可：Actions → Generate Daily News → Run workflow
-
-流程：`horizon --hours 24` → `static_export` → commit `chore: generate daily news` → push → Pages 自动部署。
+工作流：`.github/workflows/daily-summary.yml` — **无定时 cron**，仅 `workflow_dispatch`。
 
 ### 4.2 Cloudflare Pages
 
@@ -170,29 +165,37 @@ uv run pytest
 | Build output directory | `public` |
 | 自定义域 | `nowainews.com` |
 
-### 4.3 D1 + Secrets（运营后台）
+### 4.3 D1 + Secrets
 
 | 项 | 值 |
 |----|-----|
 | D1 库名 | `nowai-admin` |
 | Binding | `NOWAI_DB` → `nowai-admin` |
-| 迁移 SQL | `migrations/0001_admin.sql` |
-| Secret | `ANALYTICS_SALT`（随机长串） |
-| Secret | `ADMIN_PASSWORD`（后台登录密码，生产必改） |
+| 迁移 SQL | `migrations/0001_admin.sql`、`migrations/0002_content.sql` |
+| Secret | `ANALYTICS_SALT` |
+| Secret | `ADMIN_PASSWORD` |
+| Secret | `CONTENT_API_KEY`（本地 GPT / 脚本推送 `POST /api/push`） |
+
+新环境或升级内容功能后：在 D1 Console 执行 `0002_content.sql`，或：
+
+```bash
+npx wrangler d1 migrations apply nowai-admin --remote
+```
 
 绑定或 Secret 变更后：**重新部署一次** Pages 才生效。
 
-后台地址：https://nowainews.com/ops/  
-接口前缀：`/api/ops/*`（登录 `/api/ops/login`）
+后台：https://nowainews.com/ops/  
+内容 API：`/api/ops/content/*`（需登录）  
+机器推送：`POST /api/push`、`POST /api/push/batch`（Bearer `CONTENT_API_KEY`，见 [`CONTENT_PUSH_API.md`](./CONTENT_PUSH_API.md)）  
+公开 feed：`/api/content/feed`、`/api/content/article?slug=`
 
-不要给 `/ops*`、`/api/ops*` 再挂 Cloudflare Access（会拦密码登录）。旧的 `/admin*` Access 应用应停用。
+不要给 `/ops*`、`/api/ops*` 再挂 Cloudflare Access。
 
 ### 4.4 广告
 
-- 前台：`site-runtime.js` 读 `/api/ads`，按后台配置渲染 AdSense 位。
-- 后台 `/ops` → 广告管理：开关、publisher、三个 slot 数字 ID。
-- `ads.txt` 由 `static_export` 写出；改 publisher 后需改导出逻辑并重新导出。
-- AdSense 发布商当前文档记载：`ca-pub-4598371924010228`（以控制台为准）。
+- 前台：`site-runtime.js` 读 `/api/ads`
+- 后台 `/ops` → 广告管理
+- `ads.txt` 由 `static_export` 写出
 
 ---
 
@@ -200,14 +203,16 @@ uv run pytest
 
 | 路径 | 说明 |
 |------|------|
-| `/` | 首页（读 `/data/feed.json`） |
-| `/article/<slug>/` | 中文文章 |
-| `/en/article/<slug>/` | 英文文章 |
-| `/ops/` | 运营后台（密码） |
+| `/` | 首页（优先 `/api/content/feed`，合并静态 `feed.json`） |
+| `/article/<slug>/` | 历史静态中文文章 |
+| `/en/article/<slug>/` | 历史静态英文文章 |
+| `/ops/` | 运营后台（内容 / 流量 / 广告） |
+| `/api/content/feed` | 已发布文章列表 |
+| `/api/content/article` | 单篇全文 |
 | `/api/track` | 匿名 PV/UV |
 | `/api/ads` | 公开广告配置 |
-| `/api/ops/login` 等 | 后台 API |
-| `/admin/` | 仅跳转到 `/ops/`；勿配 Access |
+| `/api/ops/*` | 后台 API |
+| `/admin/` | 跳转到 `/ops/` |
 
 ---
 
@@ -215,36 +220,22 @@ uv run pytest
 
 ### 今天新闻没出现在首页
 
-1. 看 Actions 是否成功：`chore: generate daily news`。
-2. 确认存在 `public/data/issues/当天.json`。
-3. 确认 `public/data/feed.json` 的 `issues[0].date` 是今天。  
-   若只有期次 JSON、没有进 feed：重新跑 `static_export` 或按文章字段重建 feed 后推送。
-4. 浏览器强刷；注意 `feed.json` 有短缓存。
+1. `/ops` → 内容管理：确认文章状态为「已发布」、期次日期正确。
+2. 打开 `/api/content/feed` 看是否包含该篇。
+3. 浏览器强刷；feed API 有约 30s 短缓存。
+4. 若只改了静态 `issues` 未导入 D1：在后台点「导入静态历史」或重新发布。
 
-### 手动补发一期
+### 改站点标题 / 样式 / SEO
 
-GitHub → Actions → Generate Daily News → Run workflow。
+改 `src/web/static/` → 同步 `public/` → push `bigbro main`。
 
-或本地生成后：
+### 改后台 Functions / 内容 API
 
-```powershell
-git add data/issues data/media public
-git commit -m "chore: generate daily news"
-git push bigbro main
-```
+改 `functions/` → push → 等 Pages 部署。
 
-### 改站点标题 / 源 / 模型
+### 紧急用 AI 再生成一期
 
-- Actions：改 `data/config.github.json`（工作流会拷成 `config.json`）。
-- 本地：改 `data/config.json` 或 `.env`。
-
-### 改前端样式 / 分享 / SEO
-
-改 `src/web/static/` → 导出或复制到 `public/` → push `bigbro main`。
-
-### 改后台 Functions
-
-改 `functions/` → push → 等 Pages 部署（Functions 随 Pages 发布）。
+Actions → Generate Daily News → Run workflow，或本地 `horizon` + `static_export` 后 push；再在 `/ops` 导入静态或继续只用静态兜底。
 
 ---
 
@@ -256,9 +247,9 @@ git push bigbro main
 
 **生产建议：**
 
-1. Cloudflare Secret 设置独立的 `ADMIN_PASSWORD`（不要长期依赖代码默认值）。
-2. `ANALYTICS_SALT` 固定保存好，更换会导致 UV 统计断层。
-3. GitHub `DASHSCOPE_API_KEY` 仅放 Secrets。
+1. Cloudflare Secret 设置独立的 `ADMIN_PASSWORD`。
+2. `ANALYTICS_SALT` 固定保存好。
+3. `DASHSCOPE_API_KEY` 仅放 GitHub Secrets（日常可不续费，仅回退用）。
 4. 确认 Zero Trust 未误伤整站或 `/ops`。
 
 ---
@@ -266,14 +257,14 @@ git push bigbro main
 ## 8. 新环境从零搭一遍（检查表）
 
 1. [ ] Fork/使用 `bigBro8888/Horizon`，本地 `git remote add bigbro ...`
-2. [ ] GitHub Secrets：`DASHSCOPE_API_KEY`
-3. [ ] Cloudflare Pages：连仓库，`public` 输出，绑域名
-4. [ ] 创建 D1 `nowai-admin`，执行 `migrations/0001_admin.sql`
-5. [ ] Pages Binding：`NOWAI_DB`
-6. [ ] Secrets：`ANALYTICS_SALT`、`ADMIN_PASSWORD`，再部署
-7. [ ] 手动跑一次 Generate Daily News，确认首页与 `/ops` 正常
+2. [ ] Cloudflare Pages：连仓库，`public` 输出，绑域名
+3. [ ] 创建 D1 `nowai-admin`，执行 `0001_admin.sql` + `0002_content.sql`
+4. [ ] Pages Binding：`NOWAI_DB`
+5. [ ] Secrets：`ANALYTICS_SALT`、`ADMIN_PASSWORD`，再部署
+6. [ ] `/ops` 登录 → 内容管理试发一篇 → 首页可见
+7. [ ] （可选）导入静态历史
 8. [ ] 检查 https://nowainews.com/ads.txt
-9. [ ] 停用旧 Access（若曾保护 `/admin`）
+9. [ ] 确认 Actions 无定时 cron；停用旧 Access
 
 ---
 
@@ -281,7 +272,8 @@ git push bigbro main
 
 | 文档 | 内容 |
 |------|------|
-| [`CLOUDFLARE_PAGES.md`](./CLOUDFLARE_PAGES.md) | Pages / D1 / 后台 / 广告细则 |
+| [`CLOUDFLARE_PAGES.md`](./CLOUDFLARE_PAGES.md) | Pages / D1 / 后台 / 广告 / 内容细则 |
+| [`CONTENT_PUSH_API.md`](./CONTENT_PUSH_API.md) | 本地 GPT / 脚本推送内容 API |
 | [`DEPLOY.md`](./DEPLOY.md) | Windows 服务器 + FastAPI（备用，非当前生产） |
 | 根目录 `README_zh.md` | 上游 Horizon 通用说明（品牌与部署以本文为准） |
 | `.env.example` | 环境变量模板 |
@@ -291,12 +283,12 @@ git push bigbro main
 
 ## 10. 已知坑（踩过）
 
-1. **首页只认 `feed.json`**：只更新 `issues/*.json` 却不导出，首页仍是旧数据。
-2. **Cloudflare Access 挡后台**：密码框出不来或 API 302；应关掉 Access，用 `/ops` 密码。
-3. **CSS `display` 覆盖 `[hidden]`**：后台登录层与面板叠在一起时，需 `[hidden]{display:none!important}`。
-4. **favicon 过大 / 首屏拉全量 JSON**：已用小图标 + `feed.json` + 懒加载优化；勿再让首页拉全部期次正文。
-5. **本机 git 代理 7890**：推送失败时清代理或 `git -c http.proxy=`。
-6. **推错远端**：生产只推 `bigbro`，不是上游 `origin`。
+1. **首页优先 D1**：只更新静态 `issues` 却不导入/发布，新稿不会进 CMS feed。
+2. **Cloudflare Access 挡后台**：应关掉 Access，用 `/ops` 密码。
+3. **CSS `display` 覆盖 `[hidden]`**：需 `[hidden]{display:none!important}`。
+4. **未跑 `0002_content.sql`**：内容 API 会 503。
+5. **本机 git 代理 7890**：推送失败时清代理。
+6. **推错远端**：生产只推 `bigbro`。
 
 ---
 
@@ -307,8 +299,8 @@ git push bigbro main
 | GitHub 仓库管理员 | |
 | Cloudflare 账号邮箱 | |
 | 域名注册商 / DNS | 当前指向 Cloudflare |
-| 通义 / DashScope 控制台 | |
+| 通义 / DashScope 控制台 | （可选，仅 AI 回退） |
 | Google AdSense | |
-| 百度联盟（若启用） | 站点验证文件 / meta 可能在首页 |
+| 百度联盟（若启用） | |
 
 文档版本：与仓库 `main` 同步维护。大改架构时请先改本文再改代码。

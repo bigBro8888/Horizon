@@ -1,0 +1,119 @@
+name: Publish Content via API
+
+# 悠悠 / 自动化只提交新闻 JSON，不改网站代码。
+# 密钥仅存在于 GitHub Secrets: CONTENT_API_KEY、可选 NOWAI_PUSH_URL
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "single = 单篇 JSON 对象；batch = {articles:[...]} 或数组"
+        required: true
+        default: "single"
+        type: choice
+        options:
+          - single
+          - batch
+      payload_json:
+        description: "新闻 JSON（不要包含 API Key）"
+        required: true
+        type: string
+  repository_dispatch:
+    types: [publish-content]
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Validate secrets
+        env:
+          CONTENT_API_KEY: ${{ secrets.CONTENT_API_KEY }}
+        run: |
+          if [ -z "$CONTENT_API_KEY" ]; then
+            echo "Missing GitHub Secret CONTENT_API_KEY"
+            exit 1
+          fi
+
+      - name: Publish to Now AI News API
+        env:
+          CONTENT_API_KEY: ${{ secrets.CONTENT_API_KEY }}
+          PUSH_BASE_URL: ${{ secrets.NOWAI_PUSH_URL }}
+          MODE: ${{ github.event.inputs.mode || github.event.client_payload.mode || 'single' }}
+          PAYLOAD_JSON: ${{ github.event.inputs.payload_json || toJSON(github.event.client_payload.payload) }}
+        run: |
+          set -euo pipefail
+          export BASE_URL="${PUSH_BASE_URL:-https://nowainews.com}"
+          export BASE_URL="${BASE_URL%/}"
+
+          if [ -z "${PAYLOAD_JSON}" ] || [ "${PAYLOAD_JSON}" = "null" ]; then
+            echo "Empty payload"
+            exit 1
+          fi
+
+          # repository_dispatch payload is stringified by toJSON above
+          python3 - <<'PY'
+          import json, os, sys, urllib.request, urllib.error
+
+          base = os.environ["BASE_URL"].rstrip("/")
+          mode = (os.environ.get("MODE") or "single").strip().lower()
+          raw = os.environ["PAYLOAD_JSON"]
+          key = os.environ["CONTENT_API_KEY"]
+
+          try:
+              data = json.loads(raw)
+          except json.JSONDecodeError as e:
+              print(f"Invalid JSON: {e}", file=sys.stderr)
+              sys.exit(1)
+
+          # Unwrap accidental {payload: ...} if client sent nested
+          if isinstance(data, dict) and set(data.keys()) == {"payload"}:
+              data = data["payload"]
+
+          if mode == "batch":
+              endpoint = f"{base}/api/push/batch"
+              if isinstance(data, list):
+                  body = {"articles": data}
+              elif isinstance(data, dict) and "articles" in data:
+                  body = data
+              else:
+                  print("batch mode expects {articles:[...]} or an array", file=sys.stderr)
+                  sys.exit(1)
+          else:
+              endpoint = f"{base}/api/push"
+              if isinstance(data, dict) and "article" in data and isinstance(data["article"], dict):
+                  body = data["article"]
+              elif isinstance(data, dict):
+                  body = data
+              else:
+                  print("single mode expects one article object", file=sys.stderr)
+                  sys.exit(1)
+
+          req = urllib.request.Request(
+              endpoint,
+              data=json.dumps(body, ensure_ascii=False).encode("utf-8"),
+              headers={
+                  "Authorization": f"Bearer {key}",
+                  "Content-Type": "application/json; charset=utf-8",
+                  "User-Agent": "nowainews-gha-publish/1.0",
+              },
+              method="POST",
+          )
+          try:
+              with urllib.request.urlopen(req, timeout=90) as resp:
+                  text = resp.read().decode("utf-8", errors="replace")
+                  print(f"HTTP {resp.status}")
+                  print(text[:4000])
+                  parsed = json.loads(text)
+                  if not parsed.get("ok", True) and parsed.get("failed", 0):
+                      # batch partial failure
+                      if int(parsed.get("failed") or 0) > 0:
+                          sys.exit(1)
+                  if parsed.get("ok") is False and "failed" not in parsed:
+                      sys.exit(1)
+          except urllib.error.HTTPError as e:
+              err = e.read().decode("utf-8", errors="replace")
+              print(f"HTTP {e.code}", file=sys.stderr)
+              print(err[:4000], file=sys.stderr)
+              sys.exit(1)
+          PY

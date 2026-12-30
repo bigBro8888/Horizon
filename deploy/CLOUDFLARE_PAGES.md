@@ -5,15 +5,14 @@
 这个项目在 Cloudflare 免费部署时使用静态站 + Pages Functions 方案：
 
 ```text
-GitHub Actions 每天 09:15（北京时间）自动生成新闻
-→ 写入 data/issues、data/media、public
-→ 提交回 GitHub
-→ Cloudflare Pages 自动部署 public 目录
+/ops 内容管理发布文章 → 写入 D1
+→ 首页读 /api/content/feed（合并历史静态 feed.json）
+→ Cloudflare Pages 部署 public 壳 + Functions
 ```
 
-不需要购买服务器。新闻页面仍是静态文件，`/ops` 通过 Pages Functions、D1 和访问密码提供轻量运营后台。
+不需要购买服务器。日常内容由 `/ops` 推送；GitHub Actions 大模型定时任务已停用（仅保留手动回退）。
 
-## 1. GitHub Secrets
+## 1. GitHub Secrets（仅 AI 手动回退需要）
 
 进入 GitHub 仓库：
 
@@ -21,7 +20,7 @@ GitHub Actions 每天 09:15（北京时间）自动生成新闻
 Settings → Secrets and variables → Actions → New repository secret
 ```
 
-添加：
+日常内容发布**不需要** DashScope。若要用 Actions 手动回退 AI 抓取，再添加：
 
 ```text
 DASHSCOPE_API_KEY=你的阿里云通义 API Key
@@ -64,23 +63,17 @@ Root directory: 留空
 exit 0
 ```
 
-## 3. 自动生成新闻
+## 3. 内容更新方式
 
-GitHub Actions 工作流：
+**日常：** 登录 https://nowainews.com/ops/ → 内容管理 → 发布文章（写入 D1，首页马上可见）。
 
-```text
-.github/workflows/daily-summary.yml
-```
-
-默认每天北京时间 09:15 自动运行。
-
-也可以手动运行：
+**紧急 AI 回退（可选）：** GitHub Actions 工作流 `.github/workflows/daily-summary.yml` 已去掉定时 cron，仅支持手动：
 
 ```text
 GitHub → Actions → Generate Daily News → Run workflow
 ```
 
-运行完成后会自动提交新生成的新闻，Cloudflare Pages 会自动重新部署。
+手动跑完后会提交静态产物并由 Pages 重新部署；建议再在 `/ops` 用「导入静态历史」同步进 D1。
 
 ## 4. Google AdSense
 
@@ -110,10 +103,10 @@ google.com, pub-4598371924010228, DIRECT, f08c47fec0942fa0
 
 ## 5. 重要说明
 
-- Cloudflare Pages 只展示静态网站。
-- 新闻生成由 GitHub Actions 完成。
-- API Key 放 GitHub Secrets，不提交到仓库。
-- `/ops` 只负责查看流量和管理广告，不运行 AI 新闻生成。
+- Cloudflare Pages 展示静态壳 + Pages Functions。
+- **日常新闻由 `/ops` 内容管理写入 D1**，不再依赖定时大模型任务。
+- GitHub Actions `daily-summary.yml` 仅保留手动 `workflow_dispatch` 作紧急 AI 回退；API Key 放 GitHub Secrets。
+- `/ops` 负责：内容发布、流量统计、广告设置。
 
 ## 6. 创建 D1 后台数据库
 
@@ -133,7 +126,10 @@ nowai-admin
 
 ```text
 migrations/0001_admin.sql
+migrations/0002_content.sql
 ```
+
+已有环境升级内容功能时，只需再执行 `0002_content.sql`。
 
 然后进入 Pages 项目：
 
@@ -155,10 +151,12 @@ D1 database: nowai-admin
 ```text
 ANALYTICS_SALT=一段至少32位的随机字符串
 ADMIN_PASSWORD=你的后台访问密码
+CONTENT_API_KEY=给本地GPT或脚本推送内容的长随机串
 ```
 
 - `ANALYTICS_SALT` 只用于匿名访客去重，不能写进 Git 仓库。
 - `ADMIN_PASSWORD` 用于 `/ops` 密码登录；不设置时默认使用代码中的备用密码。建议正式环境务必改成自己的 Secret。
+- `CONTENT_API_KEY` 用于 `POST /api/push`（本地 GPT 推稿）；详见 [`CONTENT_PUSH_API.md`](./CONTENT_PUSH_API.md)。
 
 如果希望使用 Wrangler 管理绑定：
 
@@ -176,7 +174,15 @@ ADMIN_PASSWORD=你的后台访问密码
 https://nowainews.com/ops/
 ```
 
-会先看到密码登录页。输入正确密码后，浏览器会保存 12 小时的 HttpOnly 会话 Cookie，随后才能读取流量和修改广告设置。
+会先看到密码登录页。输入正确密码后，浏览器会保存 12 小时的 HttpOnly 会话 Cookie，随后才能管理内容、读取流量和修改广告设置。
+
+### 内容管理
+
+- 「内容管理」可新建 / 编辑 / 删除文章，支持草稿与发布。
+- 发布后首页通过 `/api/content/feed` 立即可见（约 30 秒缓存）。
+- 「导入静态历史」会拉取线上 `/data/issues/*.json` 写入 D1（按文章 id upsert）。
+- 配图填写 URL（外链或已有 `media/...` 路径），本轮不做图床上传。
+- 公开接口：`GET /api/content/feed`、`GET /api/content/article?slug=`。
 
 可选：在 Pages → Settings → Variables and Secrets 添加：
 

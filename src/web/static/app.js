@@ -4,7 +4,7 @@ const I18N = {
   zh: {
     heroKicker: "",
     heroMeta: (n) => `共 ${n} 篇`,
-    empty: "暂无内容，系统会在下次定时任务后自动生成。",
+    empty: "暂无内容，请在运营后台发布文章。",
     footer: "Now AI News · AI 驱动的科技新闻",
     admin: "后台",
     background: "背景",
@@ -37,7 +37,7 @@ const I18N = {
   en: {
     heroKicker: "",
     heroMeta: (n) => `${n} stories`,
-    empty: "No content yet. The system will generate it on the next scheduled run.",
+    empty: "No content yet. Publish stories from the ops dashboard.",
     footer: "Now AI News · AI-powered tech news",
     admin: "Admin",
     background: "Background",
@@ -191,9 +191,21 @@ function scoreText(score) {
   return Number(score).toFixed(1);
 }
 
-function coverStyle(imagePath) {
+function coverUrl(imagePath) {
   if (!imagePath) return "";
-  return `background-image:url('/${imagePath}')`;
+  const value = String(imagePath).trim();
+  if (/^https?:\/\//i.test(value) || value.startsWith("data:")) return value;
+  return `/${value.replace(/^\//, "")}`;
+}
+
+function coverStyle(imagePath) {
+  const url = coverUrl(imagePath);
+  if (!url) return "";
+  return `background-image:url('${url.replace(/'/g, "%27")}')`;
+}
+
+function articleImage(article) {
+  return article?.image_path || article?.image_url || "";
 }
 
 function observeLazyCovers(root) {
@@ -592,17 +604,18 @@ function renderFeed() {
     card.className = "card";
     card.addEventListener("click", () => {
       saveFeedState();
-      window.location.href = articlePath(a);
+      openArticle(a);
     });
 
+    const image = articleImage(a);
     const cover = document.createElement("div");
-    cover.className = "card-cover" + (a.image_path ? "" : " placeholder");
-    if (a.image_path) {
+    cover.className = "card-cover" + (image ? "" : " placeholder");
+    if (image) {
       // Eager-load first row covers; lazy-load the rest to cut homepage bandwidth.
       if (idx < 4) {
-        cover.style.cssText = coverStyle(a.image_path);
+        cover.style.cssText = coverStyle(image);
       } else {
-        cover.dataset.bg = `/${a.image_path}`;
+        cover.dataset.bg = coverUrl(image);
       }
     }
     cover.innerHTML =
@@ -647,13 +660,36 @@ function renderFeed() {
 }
 
 /* --------------------------- reader --------------------------- */
+async function openArticle(a) {
+  if (!a) return;
+  if (a.origin === "cms" || a.from_cms || (!pick(a.body) && a.slug)) {
+    try {
+      const payload = await fetchJson(
+        `/api/content/article?slug=${encodeURIComponent(a.slug)}`
+      );
+      if (payload?.article) {
+        openReader({ ...a, ...payload.article, origin: "cms" });
+        return;
+      }
+    } catch (_) {
+      /* Fall through to static article page. */
+    }
+  }
+  if (a.origin === "cms" || a.from_cms) {
+    openReader(a);
+    return;
+  }
+  window.location.href = articlePath(a);
+}
+
 function openReader(a) {
   const tr = t();
   const reader = document.getElementById("reader");
 
   const cover = document.getElementById("readerCover");
-  cover.className = "reader-cover" + (a.image_path ? "" : " placeholder");
-  cover.style.cssText = a.image_path ? coverStyle(a.image_path) : "";
+  const image = articleImage(a);
+  cover.className = "reader-cover" + (image ? "" : " placeholder");
+  cover.style.cssText = image ? coverStyle(image) : "";
 
   document.getElementById("readerTags").innerHTML = (a.tags || [])
     .map((x) => `<span class="tag">#${escapeHtml(x)}</span>`)
@@ -707,13 +743,76 @@ function setArticlesFromFeed(articles) {
     .sort((a, b) => timeValue(b) - timeValue(a));
 }
 
+function mergeFeeds(cmsFeed, staticFeed) {
+  const cmsArticles = Array.isArray(cmsFeed?.articles) ? cmsFeed.articles : [];
+  const staticArticles = Array.isArray(staticFeed?.articles) ? staticFeed.articles : [];
+  const bySlug = new Map();
+
+  for (const article of staticArticles) {
+    const key = article.slug || article.id;
+    if (!key) continue;
+    bySlug.set(key, { ...article, origin: article.origin || "static" });
+  }
+  for (const article of cmsArticles) {
+    const key = article.slug || article.id;
+    if (!key) continue;
+    bySlug.set(key, { ...article, origin: "cms", from_cms: true });
+  }
+
+  const articles = Array.from(bySlug.values());
+  const issueMap = new Map();
+  const pushIssue = (issue) => {
+    if (!issue?.date) return;
+    const prev = issueMap.get(issue.date);
+    if (!prev || Number(issue.count || 0) >= Number(prev.count || 0)) {
+      issueMap.set(issue.date, {
+        date: issue.date,
+        count: Number(issue.count || 0),
+        generated_at: issue.generated_at || null,
+      });
+    }
+  };
+  (staticFeed?.issues || []).forEach(pushIssue);
+  (cmsFeed?.issues || []).forEach(pushIssue);
+
+  // Recount issues from merged articles for accuracy.
+  const recount = new Map();
+  for (const article of articles) {
+    const date = article.issue_date || "";
+    if (!date) continue;
+    const row = recount.get(date) || {
+      date,
+      count: 0,
+      generated_at: article.generated_at || null,
+    };
+    row.count += 1;
+    recount.set(date, row);
+  }
+  const issues = Array.from(recount.values()).sort((a, b) =>
+    String(b.date).localeCompare(String(a.date))
+  );
+  if (!issues.length) {
+    return {
+      issues: Array.from(issueMap.values()).sort((a, b) =>
+        String(b.date).localeCompare(String(a.date))
+      ),
+      articles,
+    };
+  }
+  return { issues, articles };
+}
+
 async function loadFeed() {
-  const feed = await fetchJson("/data/feed.json");
-  if (!feed || !Array.isArray(feed.articles)) {
+  const [cmsFeed, staticFeed] = await Promise.all([
+    fetchJson("/api/content/feed"),
+    fetchJson("/data/feed.json"),
+  ]);
+  const merged = mergeFeeds(cmsFeed, staticFeed);
+  if (!merged.articles.length && !merged.issues.length) {
     return false;
   }
-  state.issues = Array.isArray(feed.issues) ? feed.issues : [];
-  setArticlesFromFeed(feed.articles);
+  state.issues = merged.issues;
+  setArticlesFromFeed(merged.articles);
   saveIssueCache(state.issues, state.allArticles);
   return true;
 }

@@ -6,13 +6,14 @@ export const DEFAULT_ADS = Object.freeze({
   article_end_slot: "",
 });
 
-export function json(data, status = 200) {
+export function json(data, status = 200, extraHeaders = {}) {
   return new Response(JSON.stringify(data), {
     status,
     headers: {
       "content-type": "application/json; charset=utf-8",
       "cache-control": "no-store",
       "x-content-type-options": "nosniff",
+      ...extraHeaders,
     },
   });
 }
@@ -187,6 +188,40 @@ export function clearAdminSessionCookie() {
   ].join("; ");
 }
 
+export function getContentApiKey(env) {
+  return String(env?.CONTENT_API_KEY || "").trim();
+}
+
+export function extractBearerToken(request) {
+  const header = request.headers.get("authorization") || "";
+  const match = header.match(/^Bearer\s+(\S+)/i);
+  return match ? match[1].trim() : "";
+}
+
+export function extractApiKey(request) {
+  return (
+    extractBearerToken(request) ||
+    String(request.headers.get("x-api-key") || "").trim()
+  );
+}
+
+/** Validate machine push token. Returns {ok,label} or {ok:false,status,error}. */
+export function requireContentApiKey(request, env) {
+  const configured = getContentApiKey(env);
+  if (!configured) {
+    return {
+      ok: false,
+      status: 503,
+      error: "服务器未配置 CONTENT_API_KEY，请在 Cloudflare Pages Secrets 中设置",
+    };
+  }
+  const provided = extractApiKey(request);
+  if (!provided || provided !== configured) {
+    return { ok: false, status: 401, error: "无效的 API Key" };
+  }
+  return { ok: true, label: "api-push", via: "api_key" };
+}
+
 export async function resolveAdminIdentity(request, env) {
   const email = adminEmail(request);
   if (email) {
@@ -196,6 +231,10 @@ export async function resolveAdminIdentity(request, env) {
   const label = await verifyAdminSessionToken(token, env);
   if (label) {
     return { label, via: "password" };
+  }
+  const apiAuth = requireContentApiKey(request, env);
+  if (apiAuth.ok) {
+    return { label: apiAuth.label, via: apiAuth.via };
   }
   return null;
 }

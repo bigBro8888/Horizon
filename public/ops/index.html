@@ -6,14 +6,14 @@
   <meta name="robots" content="noindex, nofollow" />
   <title>运营后台｜今日科技前沿</title>
   <link rel="icon" type="image/png" href="/static/icon.png?v=1" />
-  <link rel="stylesheet" href="/static/admin-dashboard.css?v=4" />
+  <link rel="stylesheet" href="/static/admin-dashboard.css?v=5" />
 </head>
 <body>
   <section class="login-gate" id="loginGate">
     <form class="login-card" id="loginForm">
       <img src="/static/icon.png?v=1" alt="" />
       <h1>运营后台登录</h1>
-      <p>请输入访问密码后查看流量和广告设置。</p>
+      <p>请输入访问密码后管理内容、流量和广告。</p>
       <label class="field">
         <span>访问密码</span>
         <input id="loginPassword" type="password" autocomplete="current-password" required />
@@ -30,7 +30,8 @@
         <span>今日科技前沿</span>
       </a>
       <nav class="admin-nav" aria-label="后台导航">
-        <button class="nav-item active" type="button" data-panel="analytics">流量概览</button>
+        <button class="nav-item active" type="button" data-panel="content">内容管理</button>
+        <button class="nav-item" type="button" data-panel="analytics">流量概览</button>
         <button class="nav-item" type="button" data-panel="advertising">广告管理</button>
       </nav>
       <button class="logout-btn" id="logoutButton" type="button">退出登录</button>
@@ -41,7 +42,7 @@
       <header class="admin-header">
         <div>
           <p class="eyebrow">NOW AI NEWS</p>
-          <h1 id="pageTitle">流量概览</h1>
+          <h1 id="pageTitle">内容管理</h1>
         </div>
         <div class="account">
           <span id="accountVia">后台会话</span>
@@ -51,7 +52,145 @@
 
       <div id="notice" class="notice" hidden></div>
 
-      <section class="panel active" id="analyticsPanel">
+      <section class="panel active" id="contentPanel">
+        <div class="content-toolbar">
+          <div class="content-filters">
+            <label class="field compact">
+              <span>日期</span>
+              <input type="date" id="contentDateFilter" />
+            </label>
+            <label class="field compact">
+              <span>状态</span>
+              <select id="contentStatusFilter">
+                <option value="">全部</option>
+                <option value="published">已发布</option>
+                <option value="draft">草稿</option>
+              </select>
+            </label>
+            <label class="field compact grow">
+              <span>搜索</span>
+              <input type="search" id="contentQuery" placeholder="标题 / slug / id" />
+            </label>
+          </div>
+          <div class="content-actions">
+            <button class="ghost-btn" id="importStaticButton" type="button">导入静态历史</button>
+            <button class="primary-btn" id="newArticleButton" type="button">新建文章</button>
+          </div>
+        </div>
+
+        <div class="content-layout">
+          <section class="dashboard-card content-list-card">
+            <div class="card-heading">
+              <div>
+                <h2>文章列表</h2>
+                <p id="contentListMeta">加载中…</p>
+              </div>
+              <button class="ghost-btn" id="refreshContentButton" type="button">刷新</button>
+            </div>
+            <div class="article-list" id="articleList"></div>
+          </section>
+
+          <section class="dashboard-card content-editor-card">
+            <div class="card-heading">
+              <div>
+                <h2 id="editorTitle">新建文章</h2>
+                <p>保存草稿不会出现在首页；发布后立即对访客可见。</p>
+              </div>
+            </div>
+            <form id="articleForm" class="article-form">
+              <input type="hidden" id="articleId" />
+              <div class="form-grid">
+                <label class="field">
+                  <span>期次日期</span>
+                  <input type="date" id="articleIssueDate" required />
+                </label>
+                <label class="field">
+                  <span>排序 rank</span>
+                  <input type="number" id="articleRank" min="1" max="9999" value="1" />
+                </label>
+                <label class="field">
+                  <span>来源 source</span>
+                  <input id="articleSource" placeholder="manual" />
+                </label>
+                <label class="field">
+                  <span>作者</span>
+                  <input id="articleAuthor" />
+                </label>
+                <label class="field full">
+                  <span>原文 URL</span>
+                  <input id="articleUrl" type="url" placeholder="https://" />
+                </label>
+                <label class="field full">
+                  <span>配图 URL</span>
+                  <input id="articleImageUrl" placeholder="https://… 或 media/xxx.jpg" />
+                </label>
+                <label class="field full">
+                  <span>Slug（可空，自动生成）</span>
+                  <input id="articleSlug" placeholder="留空则按标题生成" />
+                </label>
+                <label class="field full">
+                  <span>标签（逗号分隔）</span>
+                  <input id="articleTags" placeholder="AI, security" />
+                </label>
+                <label class="field full">
+                  <span>中文标题</span>
+                  <input id="articleTitleZh" />
+                </label>
+                <label class="field full">
+                  <span>英文标题</span>
+                  <input id="articleTitleEn" />
+                </label>
+                <label class="field full">
+                  <span>中文摘要</span>
+                  <textarea id="articleSummaryZh" rows="3"></textarea>
+                </label>
+                <label class="field full">
+                  <span>英文摘要</span>
+                  <textarea id="articleSummaryEn" rows="3"></textarea>
+                </label>
+                <label class="field full">
+                  <span>中文正文</span>
+                  <textarea id="articleBodyZh" rows="8"></textarea>
+                </label>
+                <label class="field full">
+                  <span>英文正文</span>
+                  <textarea id="articleBodyEn" rows="8"></textarea>
+                </label>
+                <label class="field full">
+                  <span>中文背景</span>
+                  <textarea id="articleBackgroundZh" rows="3"></textarea>
+                </label>
+                <label class="field full">
+                  <span>英文背景</span>
+                  <textarea id="articleBackgroundEn" rows="3"></textarea>
+                </label>
+                <label class="field full">
+                  <span>中文讨论</span>
+                  <textarea id="articleDiscussionZh" rows="3"></textarea>
+                </label>
+                <label class="field full">
+                  <span>英文讨论</span>
+                  <textarea id="articleDiscussionEn" rows="3"></textarea>
+                </label>
+                <label class="field full">
+                  <span>参考来源 JSON</span>
+                  <textarea id="articleSources" rows="4" placeholder='[{"url":"https://…","title":"标题"}]'></textarea>
+                  <small>可选。填写 JSON 数组；格式错误时保存会提示。</small>
+                </label>
+              </div>
+              <div class="form-actions wrap">
+                <button class="danger-btn" id="deleteArticleButton" type="button" hidden>删除</button>
+                <div class="spacer"></div>
+                <button class="ghost-btn" id="unpublishArticleButton" type="button" hidden>下架为草稿</button>
+                <button class="ghost-btn" id="saveDraftButton" type="button">保存草稿</button>
+                <button class="primary-btn" id="publishArticleButton" type="submit">保存并发布</button>
+              </div>
+            </form>
+          </section>
+        </div>
+      </section>
+
+      <section class="panel" id="analyticsPanel">
         <div class="range-switch" role="group" aria-label="统计周期">
           <button type="button" data-range="1">今日</button>
           <button type="button" data-range="7" class="active">近 7 天</button>
@@ -161,6 +300,6 @@
     </main>
   </div>
 
-  <script src="/static/admin-dashboard.js?v=4"></script>
+  <script src="/static/admin-dashboard.js?v=5"></script>
 </body>
 </html>
