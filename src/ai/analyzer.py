@@ -13,6 +13,7 @@ from .utils import parse_json_response
 from ..models import ContentItem
 
 DEFAULT_THROTTLE_SEC = 0.0
+ANALYSIS_FAILED_FLAG = "_horizon_analysis_failed"
 
 
 class ContentAnalyzer:
@@ -48,10 +49,12 @@ class ContentAnalyzer:
 
         async def _process(item: ContentItem, index: int, progress_task) -> ContentItem:
             async with semaphore:
+                item.metadata.pop(ANALYSIS_FAILED_FLAG, None)
                 try:
                     await self._analyze_item(item)
                 except Exception as e:
                     print(f"Error analyzing item {item.id}: {e}")
+                    item.metadata[ANALYSIS_FAILED_FLAG] = True
                     item.ai_score = 0.0
                     item.ai_reason = "Analysis failed"
                     item.ai_summary = item.title
@@ -149,6 +152,7 @@ class ContentAnalyzer:
         result = self._parse_json_response(response)
         if result is None:
             print(f"Warning: could not parse analysis response for {item.id}, using defaults")
+            item.metadata[ANALYSIS_FAILED_FLAG] = True
             item.ai_score = 0.0
             item.ai_reason = "Analysis response parse failed"
             item.ai_summary = item.title

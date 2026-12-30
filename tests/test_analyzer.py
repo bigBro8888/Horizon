@@ -94,3 +94,38 @@ def test_analyze_batch_concurrent_preserves_order(monkeypatch):
     result = asyncio.run(analyzer.analyze_batch(items))
 
     assert [item.id for item in result] == [item.id for item in items]
+
+
+def test_provider_exception_sets_failure_flag(monkeypatch):
+    analyzer = ContentAnalyzer(SimpleNamespace())
+    item = _make_item("rss:test:auth")
+
+    async def fail(_item):
+        raise RuntimeError("simulated provider error")
+
+    monkeypatch.setattr(analyzer, "_analyze_item", fail)
+    result = asyncio.run(analyzer.analyze_batch([item]))
+    assert result[0].metadata[analyzer_module.ANALYSIS_FAILED_FLAG] is True
+    assert result[0].ai_score == 0.0
+
+
+def test_invalid_response_sets_failure_flag():
+    async def invalid_response(**kwargs):
+        return "not JSON"
+
+    item = _make_item("rss:test:parse")
+    analyzer = ContentAnalyzer(SimpleNamespace(complete=invalid_response))
+    result = asyncio.run(analyzer.analyze_batch([item]))
+    assert result[0].metadata[analyzer_module.ANALYSIS_FAILED_FLAG] is True
+
+
+def test_successful_low_score_clears_prior_failure():
+    async def low_score(**kwargs):
+        return '{"score": 0, "reason": "Not relevant", "summary": "Example", "tags": []}'
+
+    item = _make_item("rss:test:low")
+    item.metadata[analyzer_module.ANALYSIS_FAILED_FLAG] = True
+    analyzer = ContentAnalyzer(SimpleNamespace(complete=low_score))
+    result = asyncio.run(analyzer.analyze_batch([item]))
+    assert analyzer_module.ANALYSIS_FAILED_FLAG not in result[0].metadata
+    assert result[0].ai_score == 0.0

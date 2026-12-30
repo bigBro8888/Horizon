@@ -17,8 +17,8 @@ class _DummyClient:
         self.exc = exc
         self.calls = []
 
-    async def complete(self, system, user, temperature=None, max_tokens=None):
-        self.calls.append((system, user, temperature, max_tokens))
+    async def complete(self, system, user, temperature=None, max_tokens=None, *, plain_text=False):
+        self.calls.append((system, user, temperature, max_tokens, plain_text))
         if self.exc:
             raise self.exc
         return self.result
@@ -185,3 +185,17 @@ def test_create_chained_client_rejects_unknown_provider():
     )
     with pytest.raises(ValueError, match="Unsupported AI provider in chain"):
         _create_chained_client(config)
+
+
+def test_plain_text_option_is_forwarded_to_fallback_provider():
+    cfg1 = _make_config(AIProvider.OPENAI)
+    cfg2 = _make_config(AIProvider.OLLAMA)
+    client1 = _DummyClient(exc=Exception("429 rate limit"))
+    client2 = _DummyClient(result="fallback")
+    chained = ChainedAIClient([cfg1, cfg2], clients=[client1, client2])
+
+    result = asyncio.run(chained.complete("sys", "usr", plain_text=True))
+
+    assert result == "fallback"
+    assert client1.calls == [("sys", "usr", None, None, True)]
+    assert client2.calls == [("sys", "usr", None, None, True)]
