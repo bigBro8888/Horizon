@@ -1,32 +1,58 @@
-<div align="center">
+# Now AI News (based on Horizon)
 
-# 🌅 Horizon
+[简体中文](README_zh.md) · [Public site](https://nowainews.com/) · [Upstream Horizon](https://github.com/Thysrael/Horizon) · [MIT license](LICENSE)
 
-**Enjoy the News itself. Leave others to Horizon**
+Now AI News is a bilingual AI and technology news website built on the open-source Horizon news aggregation pipeline. This repository maintains the website adaptation, not the original upstream project. The original authors and license are retained.
 
-[![License](https://img.shields.io/badge/license-MIT-green.svg?style=flat-square)](LICENSE)
-[![uv](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/uv/main/assets/badge/v0.json&style=flat-square)](https://github.com/astral-sh/uv)
-[![Daily Summary](https://github.com/Thysrael/Horizon/actions/workflows/deploy-docs.yml/badge.svg?style=flat-square)](https://thysrael.github.io/Horizon/)
-[![GitHub commit activity](https://img.shields.io/github/commit-activity/m/Thysrael/Horizon?style=flat-square)](https://github.com/Thysrael/Horizon/commits/main)
-[![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg?style=flat-square)](http://makeapullrequest.com)
-![Sources Welcome](https://img.shields.io/badge/📡_sources-welcome-f97316?style=flat-square)
-<a href="https://hellogithub.com/repository/Thysrael/Horizon" target="_blank"><img src="https://api.hellogithub.com/v1/widgets/recommend.svg?rid=7a4b606e28e4477998d35851cf4fdddf&claim_uid=rtjnLkYT7ziQJUG&theme=small" alt="Featured｜HelloGitHub" /></a>
-<br>
+## What this repository adds
 
-![Claude](https://img.shields.io/badge/Claude-f0daba?style=flat-square&logo=anthropic&logoColor=black)
-![GPT](https://img.shields.io/badge/GPT-412991?style=flat-square)
-![Gemini](https://img.shields.io/badge/Gemini-8E75B2?style=flat-square&logo=google&logoColor=white)
-![DeepSeek](https://img.shields.io/badge/DeepSeek-0A6DC2?style=flat-square)
-![Doubao](https://img.shields.io/badge/Doubao-00D6C2?style=flat-square)
-![MiniMax](https://img.shields.io/badge/MiniMax-FF6F00?style=flat-square)
-![OpenClaw](https://img.shields.io/badge/OpenClaw-C83232?style=flat-square)
-![Ollama](https://img.shields.io/badge/Ollama-FFFFFF?style=flat-square&logo=Ollama&logoColor=black)
+| Area | Implementation |
+| --- | --- |
+| Static bilingual article pages and compact homepage feed | [Exporter](src/web/static_export.py), [frontend](src/web/static/), [generated output](public/) |
+| Cloudflare Pages deployment | [Deployment guide](deploy/CLOUDFLARE_PAGES.md), [daily generation workflow](.github/workflows/daily-summary.yml) |
+| Site operations and anonymous analytics | [Pages Functions](functions/), [D1 migration](migrations/0001_admin.sql) |
+| Local preview and tests | [FastAPI server](src/web/server.py), [Python tests](tests/), [Pages Functions tests](tests/test_pages_functions.mjs) |
 
-📡 Your own AI-powered news radar. Generates daily briefings in English & Chinese. | 构建你专属的 AI 新闻雷达
+The news pipeline and many of the features described in the upstream project originate from [Thysrael/Horizon](https://github.com/Thysrael/Horizon). This repository's practical focus is turning that pipeline into a maintainable, bilingual web publication. The listed modules describe code present here; they do not establish upstream maintainership or third-party adoption.
 
-[📖 Live Demo](https://thysrael.github.io/Horizon/) · [📋 Configuration Guide](https://thysrael.github.io/Horizon/configuration) · [简体中文](README_zh.md)
+## Preview without generating new news
 
-</div>
+Clone **this** repository and serve its checked-in static output locally. This path does not need an AI API key, an SMTP account, D1 or the production credentials, and does not invoke the news generation workflow.
+
+```sh
+git clone https://github.com/bigBro8888/Horizon.git
+cd Horizon
+python -m http.server 8000 --bind 127.0.0.1 --directory public
+```
+
+Open http://127.0.0.1:8000/. Check the headline feed, language toggle and article pages. The checked-in snapshot may not be current. The dynamic operations, analytics and advertising endpoints are not implemented by this static preview; do not point your local preview at production credentials.
+
+## Develop and test
+
+Use Python 3.11+ and uv. Node.js is needed for the Pages Functions tests.
+
+```sh
+uv sync --extra dev
+uv run pytest
+npm run test:functions
+python scripts/check_static_site.py
+```
+
+The static export checker needs no credentials. It validates feed counts and bilingual article files, and exits with status 2 if the latest recorded dates contain at least three consecutive empty days (or if no articles exist). An empty-day warning calls for inspection of generator logs and configuration; it does not establish a root cause. Use `--max-empty-days` to adjust the threshold.
+
+For local configuration, generation and deployment see [the handoff guide](deploy/HANDOFF.md), [Cloudflare Pages guide](deploy/CLOUDFLARE_PAGES.md) and [Horizon configuration reference](docs/configuration.md). Generating live news needs your own provider credentials and may incur API costs; do not copy production credentials or commit secrets. For a local web server use `uv run horizon-web`. When deploying to your own domain, review the site URLs and branding in the exporter and frontend, and configure your own secrets, database and advertising settings.
+
+## Contribute
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) before filing an issue or opening a PR. For an upstream pipeline issue, reproduce it against the upstream repository; for a Now AI News website issue, use this repository. Report security vulnerabilities privately rather than in public issues. No live production testing is required for a contribution.
+
+## License and upstream credit
+
+MIT; see [LICENSE](LICENSE). The upstream Horizon project, its documentation and its contributors are credited at [Thysrael/Horizon](https://github.com/Thysrael/Horizon). This project's changes and deployment should not be mistaken for the upstream project's adoption, endorsements or maintainer role.
+
+## Inherited Horizon feature reference
+
+The sections below retain the upstream technical overview for users of the shared pipeline. Links to upstream sites, screenshots, acknowledgement and source-sharing resources describe the upstream project, not endorsements of Now AI News. For this repository's setup and deployment, follow the instructions above.
 
 ## Screenshots
 

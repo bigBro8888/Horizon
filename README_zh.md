@@ -1,32 +1,58 @@
-<div align="center">
+# Now AI News 今日科技前沿（基于 Horizon）
 
-# 🌅 Horizon
+[English](README.md) · [公开站点](https://nowainews.com/) · [上游 Horizon](https://github.com/Thysrael/Horizon) · [MIT 许可证](LICENSE)
 
-**你只需享受新闻，剩下交给 Horizon。**
+Now AI News 是基于开源 Horizon 新闻聚合流程的中英双语 AI 与科技资讯网站。本仓库维护网站的适配版本，而非上游原项目；保留原作者署名及许可证。
 
-[![License](https://img.shields.io/badge/license-MIT-green.svg?style=flat-square)](LICENSE)
-[![uv](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/uv/main/assets/badge/v0.json&style=flat-square)](https://github.com/astral-sh/uv)
-[![Daily Summary](https://github.com/Thysrael/Horizon/actions/workflows/deploy-docs.yml/badge.svg?style=flat-square)](https://thysrael.github.io/Horizon/)
-[![GitHub commit activity](https://img.shields.io/github/commit-activity/m/Thysrael/Horizon?style=flat-square)](https://github.com/Thysrael/Horizon/commits/main)
-[![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg?style=flat-square)](http://makeapullrequest.com)
-![Sources Welcome](https://img.shields.io/badge/📡_sources-welcome-f97316?style=flat-square)
- <a href="https://hellogithub.com/repository/Thysrael/Horizon" target="_blank"><img src="https://api.hellogithub.com/v1/widgets/recommend.svg?rid=7a4b606e28e4477998d35851cf4fdddf&claim_uid=rtjnLkYT7ziQJUG&theme=small" alt="Featured｜HelloGitHub" /></a>
+## 本仓库的维护范围
 
-<br>
+| 模块 | 对应实现 |
+| --- | --- |
+| 双语静态文章页与轻量首页 Feed | [静态导出](src/web/static_export.py)、[前端源码](src/web/static/)、[发布目录](public/) |
+| Cloudflare Pages 发布 | [部署说明](deploy/CLOUDFLARE_PAGES.md)、[每日生成工作流](.github/workflows/daily-summary.yml) |
+| 站点运营与匿名流量统计 | [Pages Functions](functions/)、[D1 数据库迁移](migrations/0001_admin.sql) |
+| 本地预览与测试 | [FastAPI](src/web/server.py)、[Python 测试](tests/)、[Functions 测试](tests/test_pages_functions.mjs) |
 
-![Claude](https://img.shields.io/badge/Claude-f0daba?style=flat-square&logo=anthropic&logoColor=black)
-![GPT](https://img.shields.io/badge/GPT-412991?style=flat-square)
-![Gemini](https://img.shields.io/badge/Gemini-8E75B2?style=flat-square&logo=google&logoColor=white)
-![DeepSeek](https://img.shields.io/badge/DeepSeek-0A6DC2?style=flat-square)
-![Doubao](https://img.shields.io/badge/Doubao-00D6C2?style=flat-square)
-![MiniMax](https://img.shields.io/badge/MiniMax-FF6F00?style=flat-square)
-![OpenClaw](https://img.shields.io/badge/OpenClaw-C83232?style=flat-square)
+新闻抓取、筛选、摘要等基础能力来自 [Thysrael/Horizon](https://github.com/Thysrael/Horizon)。本仓库主要负责网站化、双语发布与运维适配。上述链接指向本仓库中的实际实现，不代表对上游项目的维护身份或第三方使用量的证明。
 
-📡 构建你专属的 AI 新闻雷达，生成中英双语日报。 | Your own AI-powered news radar.
+## 无需 API Key 的本地预览
 
-[📖 在线演示](https://thysrael.github.io/Horizon/) · [📋 配置指南](https://thysrael.github.io/Horizon/configuration) · [English](README.md)
+克隆本仓库，直接预览已经提交的静态文件。不需要 AI API Key、邮箱、D1 或生产密码，也不会运行新闻生成任务。
 
-</div>
+```sh
+git clone https://github.com/bigBro8888/Horizon.git
+cd Horizon
+python -m http.server 8000 --bind 127.0.0.1 --directory public
+```
+
+浏览器打开 http://127.0.0.1:8000/，可检查首页列表、语言切换和文章页。仓库内的快照不一定是当天内容。静态预览不提供动态运营、统计和广告接口，不要连接生产凭据。
+
+## 开发和测试
+
+需要 Python 3.11+、uv；Pages Functions 测试需要 Node.js。
+
+```sh
+uv sync --extra dev
+uv run pytest
+npm run test:functions
+python scripts/check_static_site.py
+```
+
+静态发布检查器无需密钥，核对 Feed 数量与双语文章文件；最近连续 3 个有记录的自然日为空（或没有任何文章）时返回状态码 2。它提示检查生成任务日志及配置，不直接判断根因。可通过 `--max-empty-days` 调整阈值。
+
+本地配置、生成及部署详见 [交接说明](deploy/HANDOFF.md)、[Cloudflare Pages 部署指南](deploy/CLOUDFLARE_PAGES.md) 和 [Horizon 配置参考](docs/configuration.md)。实时生成新闻需要自己的模型凭据，可能产生 API 费用；不要使用生产凭据或把任何密钥提交到仓库。本地动态站可运行 `uv run horizon-web`。部署自己的域名时应检查导出器和前端的域名、品牌配置，使用独立数据库、密钥和广告配置。
+
+## 参与贡献
+
+请先阅读 [CONTRIBUTING.md](CONTRIBUTING.md)。上游新闻聚合问题应先确认是否能在上游复现，网站适配问题在本仓库反馈；安全漏洞不要发布在公开 Issue 中。贡献不要求访问线上生产系统。
+
+## 许可证与致谢
+
+采用 MIT 许可证，见 [LICENSE](LICENSE)。感谢 [Thysrael/Horizon](https://github.com/Thysrael/Horizon) 的原作者、文档和贡献者；本仓库的维护成果不代表上游项目的采用量、推荐或维护者身份。
+
+## 上游 Horizon 功能参考
+
+以下保留上游技术能力说明，供共用新闻聚合流程的开发者参考。上游截图、站点、致谢、支持及信息源分享入口属于上游项目，不代表对 Now AI News 的推荐。本仓库安装与部署请优先使用上面的说明。
 
 ## 截图
 
