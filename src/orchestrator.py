@@ -23,7 +23,7 @@ from .scrapers.twitter_playwright import TwitterPlaywrightScraper
 from .scrapers.openbb import OpenBBScraper
 from .scrapers.ossinsight import OSSInsightScraper
 from .ai.client import create_ai_client
-from .ai.analyzer import ContentAnalyzer
+from .ai.analyzer import ANALYSIS_FAILED_FLAG, ContentAnalyzer
 from .ai.summarizer import DailySummarizer
 from .ai.enricher import ContentEnricher
 from .ai.tokens import get_usage_snapshot
@@ -102,6 +102,24 @@ class HorizonOrchestrator:
             # 4. Analyze with AI
             analyzed_items = await self._analyze_content(merged_items)
             self.console.print(f"🤖 Analyzed {len(analyzed_items)} items with AI\n")
+
+            # Do not publish a misleading empty issue when every AI analysis fails.
+            # Legitimately low-scoring articles do not carry the failure flag.
+            failed_count = sum(
+                item.metadata.get(ANALYSIS_FAILED_FLAG) is True
+                for item in analyzed_items
+            )
+            if analyzed_items and failed_count == len(analyzed_items):
+                raise RuntimeError(
+                    "AI analysis failed for every fetched item; "
+                    "check model provider configuration and authentication. "
+                    "No new issue will be published."
+                )
+            if failed_count:
+                self.console.print(
+                    f"[yellow]⚠️ AI analysis failed for {failed_count} item(s); "
+                    "continuing with successfully analyzed items.[/yellow]"
+                )
 
             # 5. Filter by score threshold
             threshold = self.config.filtering.ai_score_threshold
